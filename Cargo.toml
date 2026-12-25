@@ -1,0 +1,26 @@
+[package]
+edition = "2024"
+name = "digitan"
+version = "0.1.0"
+description = "Arbitrary precision unsigned and signed integers with Montgomery modular exponentiation, roots, and radix conversion in safe Rust with no dependencies"
+license = "MIT"
+repository = "https://github.com/riya-amemiya/digitan"
+exclude = ["/.clusterfuzzlite", "/.github"]
+
+[dev-dependencies]
+num-bigint = "=0.5.1"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+many_single_char_names = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+too_many_lines = "allow"
+
+[[bench]]
+name = "compare"
+harness = false
