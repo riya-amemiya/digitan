@@ -5,7 +5,18 @@ version = "0.1.0"
 description = "Arbitrary precision unsigned and signed integers with Montgomery modular exponentiation, roots, and radix conversion in safe Rust with no dependencies"
 license = "MIT"
 repository = "https://github.com/riya-amemiya/digitan"
-exclude = ["/.clusterfuzzlite", "/.github", "/.mergify.yml"]
+exclude = [
+    "/.clusterfuzzlite",
+    "/.github",
+    "/.mergify.yml",
+    "/AGENTS.md",
+    "/CLAUDE.md",
+    "/CODE_OF_CONDUCT.md",
+    "/CONTRIBUTING.md",
+    "/SECURITY.md",
+    "/docs/claude",
+    "/rustfmt.toml",
+]
 
 [dev-dependencies]
 num-bigint = "=0.5.1"
