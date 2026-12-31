@@ -175,6 +175,22 @@ fn montgomery(base: &BigUint, exponent: &[u64], bits: u64, modulus: &BigUint) ->
 }
 
 impl BigUint {
+    /// Raises the value to the power `exponent` and returns the remainder of
+    /// the division by `modulus`, without computing the whole power.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `modulus` is 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use digitan::BigUint;
+    ///
+    /// let n = BigUint::from(4u8);
+    /// let power = n.modpow(&BigUint::from(13u8), &BigUint::from(497u16));
+    /// assert_eq!(power, BigUint::from(445u16));
+    /// ```
     #[must_use]
     pub fn modpow(&self, exponent: &Self, modulus: &Self) -> Self {
         assert!(

@@ -45,7 +45,9 @@ cargo +nightly fuzz run compare -- -runs=100000
   memory.
 - The names, the messages, and the rules of reading text stay those of
   num-bigint.
-- Source files carry no comments. Add one only when the maintainer asks for it.
+- Every public item has a doc comment that says what it returns and when it
+  panics, and the README is the documentation of the crate. Source files carry
+  no other comments. Add one only when the maintainer asks for it.
 - Clippy pedantic passes with `-D warnings`. The lints that are off stand in
   `[lints.clippy]` of `Cargo.toml`, and no file adds an `#[allow]`.
 - Code, tests, commits, and documentation are in English. Characters outside

@@ -11,6 +11,45 @@ use crate::ops::{self, ShiftAmount};
 use crate::radix::ParseBigIntError;
 use crate::uint::{BigUint, TryFromBigIntError};
 
+/// A signed integer of any size.
+///
+/// `From` makes one from a primitive integer or a [`BigUint`], and `parse`
+/// reads one from decimal text. `TryFrom` converts it to a primitive integer
+/// or a [`BigUint`] and returns a [`TryFromBigIntError`] if the value does not
+/// fit. `Default` gives 0.
+///
+/// # Operators
+///
+/// `+`, `-`, `*`, `/`, `%`, and their assignment forms take a `BigInt`, a
+/// reference to one, or a primitive integer on the right, and `-` also negates
+/// a value. `/` rounds toward 0, and the result of `%` has the sign of the left
+/// side. `<<`, `>>`, and their assignment forms take a `u8`, `u16`, `u32`,
+/// `u64`, `usize`, or `i32`, and `>>` rounds toward negative infinity.
+///
+/// # Panics
+///
+/// - `/`, `%`, `/=`, and `%=` panic if the right side is 0.
+/// - `<<`, `>>`, `<<=`, and `>>=` panic if the amount is negative.
+/// - An operator whose result does not fit in memory panics or aborts, as
+///   growing a [`Vec`] does.
+///
+/// # Text
+///
+/// `{}` and `{:?}` write the value in decimal, and `{:x}` and `{:X}` write the
+/// sign and the magnitude in hexadecimal. A `#` in the last two adds the prefix
+/// `0x` after the sign.
+///
+/// # Examples
+///
+/// ```
+/// use digitan::BigInt;
+///
+/// let n = BigInt::from(-7);
+/// assert_eq!(&n / 2u8, BigInt::from(-3));
+/// assert_eq!(&n % 2u8, BigInt::from(-1));
+/// assert_eq!(&n >> 1u8, BigInt::from(-4));
+/// assert_eq!(format!("{n:#x}"), "-0x7");
+/// ```
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub struct BigInt {
     negative: bool,
@@ -18,10 +57,12 @@ pub struct BigInt {
 }
 
 impl BigInt {
+    /// The value 0.
     pub const ZERO: Self = Self {
         negative: false,
         magnitude: BigUint::ZERO,
     };
+    /// The value 1.
     pub const ONE: Self = Self {
         negative: false,
         magnitude: BigUint::ONE,
@@ -34,31 +75,44 @@ impl BigInt {
         }
     }
 
+    /// Returns the absolute value.
     #[must_use]
     pub fn magnitude(&self) -> &BigUint {
         &self.magnitude
     }
 
+    /// Returns whether the value is below 0.
     #[must_use]
     pub fn is_negative(&self) -> bool {
         self.negative
     }
 
+    /// Returns whether the value is 0.
     #[must_use]
     pub fn is_zero(&self) -> bool {
         self.magnitude.is_zero()
     }
 
+    /// Returns the number of bits of the absolute value, without the sign. It
+    /// is 0 for the value 0.
     #[must_use]
     pub fn bits(&self) -> u64 {
         self.magnitude.bits()
     }
 
+    /// Returns the same value as a [`BigUint`], or `None` if it is negative.
     #[must_use]
     pub fn to_biguint(&self) -> Option<BigUint> {
         (!self.negative).then(|| self.magnitude.clone())
     }
 
+    /// Raises the value to the power `exponent`. The exponent 0 gives 1, also
+    /// for the value 0.
+    ///
+    /// # Panics
+    ///
+    /// A result that does not fit in memory panics or aborts, as growing a
+    /// [`Vec`] does.
     #[must_use]
     pub fn pow(&self, exponent: u32) -> Self {
         Self::new(
@@ -67,6 +121,28 @@ impl BigInt {
         )
     }
 
+    /// Reads the value from text in the given radix.
+    ///
+    /// The digits above 9 are letters of either case. One `-` or `+` may come
+    /// first, and `_` may stand anywhere after the first digit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no digit follows the optional sign, or if the text
+    /// holds a character that is not a digit of the radix.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `radix` is not from 2 to 36.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use digitan::BigInt;
+    ///
+    /// assert_eq!(BigInt::from_str_radix("-ff", 16), Ok(BigInt::from(-255)));
+    /// assert!(BigInt::from_str_radix("-", 10).is_err());
+    /// ```
     pub fn from_str_radix(s: &str, radix: u32) -> Result<Self, ParseBigIntError> {
         let (negative, digits) = match s.strip_prefix('-') {
             Some(tail) if !tail.starts_with('+') => (true, tail),
@@ -76,6 +152,13 @@ impl BigInt {
         Ok(Self::new(negative, BigUint::from_str_radix(digits, radix)?))
     }
 
+    /// Reads the value from UTF-8 text as
+    /// [`from_str_radix`](Self::from_str_radix) does. It returns `None` for
+    /// text that `from_str_radix` refuses and for bytes that are not UTF-8.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `buf` is UTF-8 and `radix` is not from 2 to 36.
     #[must_use]
     pub fn parse_bytes(buf: &[u8], radix: u32) -> Option<Self> {
         std::str::from_utf8(buf)
@@ -83,6 +166,12 @@ impl BigInt {
             .and_then(|s| Self::from_str_radix(s, radix).ok())
     }
 
+    /// Writes the value as text in the given radix, with a `-` before a
+    /// negative value, lowercase letters for the digits above 9, and no prefix.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `radix` is not from 2 to 36.
     #[must_use]
     pub fn to_str_radix(&self, radix: u32) -> String {
         let digits = self.magnitude.to_str_radix(radix);
