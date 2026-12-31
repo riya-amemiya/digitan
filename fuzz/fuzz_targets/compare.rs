@@ -10,6 +10,7 @@ type Int = num_bigint::BigInt;
 
 const OPERAND: usize = 2560;
 const POWER: usize = 128;
+const DIVISOR: usize = 256;
 
 fn operand(bytes: &[u8], times: u8) -> Vec<u8> {
     let len = (bytes.len() * (usize::from(times) + 1)).min(OPERAND);
@@ -54,6 +55,40 @@ fn quotients(a: &BigUint, b: &BigUint, x: &Uint, y: &Uint) {
     if *y != Uint::ZERO {
         same(&(a / b), &(x / y));
         same(&(a % b), &(x % y));
+        assert_eq!(a.div_rem(b), (a / b, a % b));
+    }
+}
+
+fn euclid(x: &Uint, y: &Uint) -> Uint {
+    let (mut x, mut y) = (x.clone(), y.clone());
+    while y != Uint::ZERO {
+        let rest = &x % &y;
+        x = std::mem::replace(&mut y, rest);
+    }
+    x
+}
+
+fn divisors(first: &[u8], second: &[u8], param: u8) {
+    let first = &first[..first.len().min(DIVISOR)];
+    let second = &second[..second.len().min(DIVISOR)];
+    let (a, b) = (
+        BigUint::from_bytes_be(first),
+        BigUint::from_bytes_le(second),
+    );
+    let (x, y) = (Uint::from_bytes_be(first), Uint::from_bytes_le(second));
+    let divisor = euclid(&x, &y);
+    same(&a.gcd(&b), &divisor);
+    same(&(&a * &b).gcd(&(&b * &b)), &(&y * &divisor));
+    if y != Uint::ZERO {
+        let (a, x) = (BigInt::from(a), Int::from(x));
+        let (b, y) = (BigInt::from(b), Int::from(y));
+        let (a, x) = if param & 1 == 0 { (a, x) } else { (-a, -x) };
+        let (b, y) = if param & 2 == 0 { (b, y) } else { (-b, -y) };
+        match (a.modinv(&b), x.modinv(&y)) {
+            (Some(ours), Some(_)) if y.bits() == 1 => assert_eq!(ours, BigInt::ZERO),
+            (Some(ours), Some(theirs)) => same_signed(&ours, &theirs),
+            (ours, theirs) => assert_eq!(ours.is_some(), theirs.is_some()),
+        }
     }
 }
 
@@ -148,9 +183,39 @@ fn signed(a: BigInt, b: BigInt, x: Int, y: Int, param: u8) {
     if y != Int::ZERO {
         same_signed(&(&a / &b), &(&x / &y));
         same_signed(&(&a % &b), &(&x % &y));
+        assert_eq!(a.div_rem(&b), (&a / &b, &a % &b));
     }
     assert_eq!(i128::try_from(&a).ok(), i128::try_from(&x).ok());
     assert_eq!(i64::try_from(&b).ok(), i64::try_from(&y).ok());
+}
+
+fn bits(a: BigUint, b: BigUint, x: Uint, y: Uint, param: u8, bit: u64) {
+    same(&(&a & &b), &(&x & &y));
+    same(&(&a | &b), &(&x | &y));
+    same(&(&a ^ &b), &(&x ^ &y));
+    assert_eq!(a.count_ones(), x.count_ones());
+    assert_eq!(a.trailing_ones(), x.trailing_ones());
+    let value = param & 4 == 0;
+    let (mut ours, mut theirs) = (a.clone(), x.clone());
+    ours.set_bit(bit, value);
+    theirs.set_bit(bit, value);
+    same(&ours, &theirs);
+    let (mut a, mut x) = (BigInt::from(a), Int::from(x));
+    let (mut b, mut y) = (BigInt::from(b), Int::from(y));
+    if param & 1 != 0 {
+        (a, x) = (-a, -x);
+    }
+    if param & 2 != 0 {
+        (b, y) = (-b, -y);
+    }
+    same_signed(&(&a & &b), &(&x & &y));
+    same_signed(&(&a | &b), &(&x | &y));
+    same_signed(&(&a ^ &b), &(&x ^ &y));
+    same_signed(&!&a, &!&x);
+    assert_eq!(a.bit(bit), x.bit(bit));
+    a.set_bit(bit, value);
+    x.set_bit(bit, value);
+    same_signed(&a, &x);
 }
 
 fn primitives(a: &BigUint, x: &Uint, second: &[u8]) {
@@ -194,7 +259,7 @@ fuzz_target!(|data: &[u8]| {
         BigUint::from_bytes_le(&second),
     );
     let (x, y) = (Uint::from_bytes_be(&first), Uint::from_bytes_le(&second));
-    match operation % 10 {
+    match operation % 12 {
         0 => sums(&a, &b, &x, &y),
         1 => products(&a, &b, &x, &y),
         2 => quotients(&a, &b, &x, &y),
@@ -204,6 +269,14 @@ fuzz_target!(|data: &[u8]| {
         6 => digits(&a, &x, param, &first),
         7 => text(&a, &x, param, payload),
         8 => signed(a.into(), b.into(), x.into(), y.into(), param),
-        _ => primitives(&a, &x, &second),
+        9 => primitives(&a, &x, &second),
+        10 => divisors(&first, &second, param),
+        _ => {
+            let bit = first
+                .iter()
+                .take(2)
+                .fold(0, |bit, &byte| bit << 8 | u64::from(byte));
+            bits(a, b, x, y, param, bit % 24_000);
+        }
     }
 });

@@ -9,9 +9,11 @@
 | --- | --- |
 | `src/lib.rs` | The public names |
 | `src/uint.rs`, `src/int.rs` | `BigUint` and `BigInt`, their representation and conversions |
-| `src/ops.rs` | The operators, and the choice of the division algorithm |
+| `src/ops.rs` | The arithmetic operators, and the choice of the division algorithm |
+| `src/bits.rs` | The bit operators, `set_bit`, `count_ones`, and `trailing_ones` |
 | `src/limbs.rs` | The arithmetic on slices of 64-bit limbs |
 | `src/monty.rs` | `modpow` |
+| `src/gcd.rs` | `gcd` and `modinv` |
 | `src/roots.rs` | `pow`, `sqrt`, `cbrt`, and `nth_root` |
 | `src/radix.rs` | Text and digits of any radix |
 | `tests/` | One test file for each module |
