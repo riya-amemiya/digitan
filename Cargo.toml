@@ -1,7 +1,7 @@
 [package]
 edition = "2024"
 name = "digitan"
-version = "0.1.0"
+version = "1.0.0"
 description = "Arbitrary precision unsigned and signed integers with Montgomery modular exponentiation, roots, and radix conversion in safe Rust with no dependencies"
 license = "MIT"
 repository = "https://github.com/riya-amemiya/digitan"
