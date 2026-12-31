@@ -27,6 +27,43 @@ const fn join(pair: [u64; 2]) -> u128 {
     pair[0] as u128 | (pair[1] as u128) << 64
 }
 
+/// An unsigned integer of any size.
+///
+/// `From` makes one from an unsigned primitive integer, and `parse` reads one
+/// from decimal text. `TryFrom` converts it to a primitive integer and returns
+/// a [`TryFromBigIntError`] if the value does not fit. `Default` gives 0.
+///
+/// # Operators
+///
+/// `+`, `-`, `*`, `/`, `%`, and their assignment forms take a `BigUint`, a
+/// reference to one, or an unsigned primitive integer on the right. `/` rounds
+/// down. `<<`, `>>`, and their assignment forms take a `u8`, `u16`, `u32`,
+/// `u64`, `usize`, or `i32`, and `>>` by at least [`bits`](Self::bits) gives 0.
+///
+/// # Panics
+///
+/// - `-` and `-=` panic if the right side is larger than the left side.
+/// - `/`, `%`, `/=`, and `%=` panic if the right side is 0.
+/// - `<<`, `>>`, `<<=`, and `>>=` panic if the amount is negative.
+/// - An operator whose result does not fit in memory panics or aborts, as
+///   growing a [`Vec`] does.
+///
+/// # Text
+///
+/// `{}` and `{:?}` write the value in decimal, `{:x}` and `{:X}` in
+/// hexadecimal, `{:o}` in octal, and `{:b}` in binary. A `#` in the last four
+/// adds the prefix `0x`, `0o`, or `0b`.
+///
+/// # Examples
+///
+/// ```
+/// use digitan::BigUint;
+///
+/// let n = BigUint::from(2u8).pow(200);
+/// assert_eq!(&n / 3u8 * 3u8 + &n % 3u8, n);
+/// assert_eq!(&n >> 192u8, BigUint::from(256u16));
+/// assert_eq!(format!("{:#x}", BigUint::from(255u8)), "0xff");
+/// ```
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct BigUint {
     pub(crate) repr: Repr,
@@ -55,9 +92,11 @@ impl Default for BigUint {
 }
 
 impl BigUint {
+    /// The value 0.
     pub const ZERO: Self = Self {
         repr: Repr::Small([0, 0]),
     };
+    /// The value 1.
     pub const ONE: Self = Self {
         repr: Repr::Small([1, 0]),
     };
@@ -143,11 +182,14 @@ impl BigUint {
         }
     }
 
+    /// Returns whether the value is 0.
     #[must_use]
     pub fn is_zero(&self) -> bool {
         matches!(self.repr, Repr::Small([0, 0]))
     }
 
+    /// Returns the number of bits from the lowest one to the highest one that
+    /// is set, which is 0 for the value 0.
     #[must_use]
     pub fn bits(&self) -> u64 {
         match &self.repr {
@@ -159,6 +201,8 @@ impl BigUint {
         }
     }
 
+    /// Returns whether the bit with the value 2^`bit` is set, which is `false`
+    /// for every bit past the highest one that is set.
     #[must_use]
     pub fn bit(&self, bit: u64) -> bool {
         match &self.repr {
@@ -170,6 +214,8 @@ impl BigUint {
         }
     }
 
+    /// Returns the number of zero bits below the lowest bit that is set, or
+    /// `None` for the value 0.
     #[must_use]
     pub fn trailing_zeros(&self) -> Option<u64> {
         match &self.repr {
@@ -182,6 +228,8 @@ impl BigUint {
         }
     }
 
+    /// Reads the value from bytes with the lowest byte first. An empty slice
+    /// gives 0.
     #[must_use]
     pub fn from_bytes_le(bytes: &[u8]) -> Self {
         let limbs = bytes
@@ -196,6 +244,18 @@ impl BigUint {
         Self::from_vec(limbs)
     }
 
+    /// Reads the value from bytes with the highest byte first. An empty slice
+    /// gives 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use digitan::BigUint;
+    ///
+    /// let n = BigUint::from_bytes_be(b"flag");
+    /// assert_eq!(n, BigUint::from(0x666c_6167_u32));
+    /// assert_eq!(n.to_bytes_be(), b"flag");
+    /// ```
     #[must_use]
     pub fn from_bytes_be(bytes: &[u8]) -> Self {
         let limbs = bytes
@@ -205,6 +265,8 @@ impl BigUint {
         Self::from_vec(limbs)
     }
 
+    /// Returns the bytes of the value with the lowest byte first and no zero
+    /// bytes after the highest one. The value 0 gives one zero byte.
     #[must_use]
     pub fn to_bytes_le(&self) -> Vec<u8> {
         let mut bytes: Vec<u8> = self.limbs().iter().flat_map(|l| l.to_le_bytes()).collect();
@@ -217,6 +279,8 @@ impl BigUint {
         bytes
     }
 
+    /// Returns the bytes of the value with the highest byte first and no zero
+    /// bytes before it. The value 0 gives one zero byte.
     #[must_use]
     pub fn to_bytes_be(&self) -> Vec<u8> {
         let mut bytes = self.to_bytes_le();
@@ -224,6 +288,7 @@ impl BigUint {
         bytes
     }
 
+    /// Returns the same value as a [`BigInt`].
     #[must_use]
     pub fn to_bigint(&self) -> BigInt {
         BigInt::from(self.clone())
@@ -274,6 +339,8 @@ impl From<usize> for BigUint {
     }
 }
 
+/// The error of a `TryFrom` conversion from a [`BigUint`] or a [`BigInt`] to a
+/// type that cannot hold the value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TryFromBigIntError;
 

@@ -15,6 +15,10 @@ enum Kind {
     InvalidDigit,
 }
 
+/// The error of reading a [`BigUint`] or a [`BigInt`](crate::BigInt) from
+/// text. It displays as `cannot parse integer from empty string` if the text
+/// has no characters after the sign, and as `invalid digit found in string`
+/// otherwise.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseBigIntError {
     kind: Kind,
@@ -301,6 +305,29 @@ fn from_digit_values_be(digits: &[u8], radix: u32) -> BigUint {
 }
 
 impl BigUint {
+    /// Reads the value from text in the given radix.
+    ///
+    /// The digits above 9 are letters of either case. One `+` may come first,
+    /// and `_` may stand anywhere after the first digit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no digit follows the optional `+`, or if the text
+    /// holds a character that is not a digit of the radix, a `-` included.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `radix` is not from 2 to 36.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use digitan::BigUint;
+    ///
+    /// let n = BigUint::from(0xdead_beef_u32);
+    /// assert_eq!(BigUint::from_str_radix("dead_BEEF", 16), Ok(n));
+    /// assert!(BigUint::from_str_radix("12", 2).is_err());
+    /// ```
     pub fn from_str_radix(s: &str, radix: u32) -> Result<Self, ParseBigIntError> {
         assert!((2..=36).contains(&radix), "The radix must be within 2...36");
         let s = match s.strip_prefix('+') {
@@ -330,6 +357,13 @@ impl BigUint {
         Ok(from_digit_values_be(&values, radix))
     }
 
+    /// Reads the value from UTF-8 text as
+    /// [`from_str_radix`](Self::from_str_radix) does. It returns `None` for
+    /// text that `from_str_radix` refuses and for bytes that are not UTF-8.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `buf` is UTF-8 and `radix` is not from 2 to 36.
     #[must_use]
     pub fn parse_bytes(buf: &[u8], radix: u32) -> Option<Self> {
         std::str::from_utf8(buf)
@@ -337,6 +371,13 @@ impl BigUint {
             .and_then(|s| Self::from_str_radix(s, radix).ok())
     }
 
+    /// Reads the value from digits with the highest digit first, where each
+    /// byte of `buf` is the value of one digit. It returns `None` if a byte is
+    /// not below `radix`, and 0 for an empty slice.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `radix` is not from 2 to 256.
     #[must_use]
     pub fn from_radix_be(buf: &[u8], radix: u32) -> Option<Self> {
         assert!(
@@ -349,6 +390,13 @@ impl BigUint {
         Some(from_digit_values_be(buf, radix))
     }
 
+    /// Reads the value from digits with the lowest digit first, where each
+    /// byte of `buf` is the value of one digit. It returns `None` if a byte is
+    /// not below `radix`, and 0 for an empty slice.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `radix` is not from 2 to 256.
     #[must_use]
     pub fn from_radix_le(buf: &[u8], radix: u32) -> Option<Self> {
         let mut be = buf.to_vec();
@@ -356,6 +404,13 @@ impl BigUint {
         Self::from_radix_be(&be, radix)
     }
 
+    /// Returns the digits of the value with the lowest digit first, where each
+    /// byte is the value of one digit. No zeros follow the highest digit, and
+    /// the value 0 gives one zero.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `radix` is not from 2 to 256 and the value is not 0.
     #[must_use]
     pub fn to_radix_le(&self, radix: u32) -> Vec<u8> {
         if self.is_zero() {
@@ -368,6 +423,24 @@ impl BigUint {
         to_radix_le(self, radix)
     }
 
+    /// Returns the digits of the value with the highest digit first, where
+    /// each byte is the value of one digit. No zeros come before it, and the
+    /// value 0 gives one zero.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `radix` is not from 2 to 256 and the value is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use digitan::BigUint;
+    ///
+    /// let n = BigUint::from(3365u16);
+    /// assert_eq!(n.to_radix_be(58), [1, 0, 1]);
+    /// assert_eq!(BigUint::from_radix_be(&[1, 0, 1], 58), Some(n));
+    /// assert_eq!(BigUint::from_radix_be(&[58], 58), None);
+    /// ```
     #[must_use]
     pub fn to_radix_be(&self, radix: u32) -> Vec<u8> {
         let mut digits = self.to_radix_le(radix);
@@ -375,6 +448,12 @@ impl BigUint {
         digits
     }
 
+    /// Writes the value as text in the given radix, with lowercase letters for
+    /// the digits above 9 and without a prefix.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `radix` is not from 2 to 36.
     #[must_use]
     pub fn to_str_radix(&self, radix: u32) -> String {
         assert!((2..=36).contains(&radix), "The radix must be within 2...36");
