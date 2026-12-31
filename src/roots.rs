@@ -75,6 +75,13 @@ fn root_near(x: &BigUint, n: u32) -> BigUint {
 }
 
 impl BigUint {
+    /// Raises the value to the power `exponent`. The exponent 0 gives 1, also
+    /// for the value 0.
+    ///
+    /// # Panics
+    ///
+    /// A result that does not fit in memory panics or aborts, as growing a
+    /// [`Vec`] does.
     #[must_use]
     pub fn pow(&self, exponent: u32) -> Self {
         if exponent == 0 {
@@ -97,6 +104,7 @@ impl BigUint {
         acc
     }
 
+    /// Returns the square root, rounded down.
     #[must_use]
     pub fn sqrt(&self) -> Self {
         if let Some(x) = self.as_small() {
@@ -109,11 +117,26 @@ impl BigUint {
         root
     }
 
+    /// Returns the cube root, rounded down.
     #[must_use]
     pub fn cbrt(&self) -> Self {
         self.nth_root(3)
     }
 
+    /// Returns the root of degree `n`, rounded down.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `n` is 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use digitan::BigUint;
+    ///
+    /// assert_eq!(BigUint::from(1023u16).nth_root(10), BigUint::ONE);
+    /// assert_eq!(BigUint::from(1024u16).nth_root(10), BigUint::from(2u8));
+    /// ```
     #[must_use]
     pub fn nth_root(&self, n: u32) -> Self {
         assert!(n > 0, "root degree n must be at least 1");
