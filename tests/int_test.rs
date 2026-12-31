@@ -224,6 +224,228 @@ fn rem_by_zero_panics() {
 }
 
 #[test]
+fn div_rem_truncates_toward_zero_for_every_sign_combination() {
+    for (a, b, quotient, remainder) in [
+        (7, 2, 3, 1),
+        (-7, 2, -3, -1),
+        (7, -2, -3, 1),
+        (-7, -2, 3, -1),
+    ] {
+        assert_eq!(
+            BigInt::from(a).div_rem(&BigInt::from(b)),
+            (BigInt::from(quotient), BigInt::from(remainder)),
+            "{a} {b}"
+        );
+    }
+}
+
+#[test]
+fn div_rem_of_large_values_agrees_with_div_and_rem_for_every_sign_combination() {
+    let (a, b) = (int(TWO_200_PLUS_12345), int(TWO_130_PLUS_7));
+    for (a, b) in [
+        (a.clone(), b.clone()),
+        (-&a, b.clone()),
+        (a.clone(), -&b),
+        (-a, -b),
+    ] {
+        assert_eq!(a.div_rem(&b), (&a / &b, &a % &b));
+    }
+}
+
+#[test]
+#[should_panic(expected = "attempt to divide by zero")]
+fn div_rem_by_zero_panics() {
+    let _ = BigInt::from(-7).div_rem(&BigInt::ZERO);
+}
+
+#[test]
+fn gcd_is_not_negative_for_every_sign_combination() {
+    for (a, b, gcd) in [
+        (12, 18, 6),
+        (-12, 18, 6),
+        (12, -18, 6),
+        (-12, -18, 6),
+        (-5, 0, 5),
+        (0, -5, 5),
+        (0, 0, 0),
+    ] {
+        assert_eq!(
+            BigInt::from(a).gcd(&BigInt::from(b)),
+            BigInt::from(gcd),
+            "{a} {b}"
+        );
+    }
+}
+
+#[test]
+fn modinv_takes_the_sign_of_the_modulus() {
+    for (value, modulus, inverse) in [(3, 7, 5), (-3, 7, 2), (3, -7, -2), (-3, -7, -5)] {
+        assert_eq!(
+            BigInt::from(value).modinv(&BigInt::from(modulus)),
+            Some(BigInt::from(inverse)),
+            "{value} {modulus}"
+        );
+    }
+}
+
+#[test]
+fn modinv_modulo_one_and_minus_one_is_zero() {
+    for value in [-3, 0, 3] {
+        for modulus in [1, -1] {
+            assert_eq!(
+                BigInt::from(value).modinv(&BigInt::from(modulus)),
+                Some(BigInt::ZERO),
+                "{value} {modulus}"
+            );
+        }
+    }
+}
+
+#[test]
+fn modinv_with_a_common_factor_is_none_for_every_sign_combination() {
+    for (value, modulus) in [(6, 9), (-6, 9), (6, -9), (-6, -9), (0, 9), (0, -9)] {
+        assert_eq!(
+            BigInt::from(value).modinv(&BigInt::from(modulus)),
+            None,
+            "{value} {modulus}"
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "attempt to calculate with zero modulus!")]
+fn modinv_modulo_zero_panics() {
+    let _ = BigInt::from(-3).modinv(&BigInt::ZERO);
+}
+
+#[test]
+fn bitwise_operators_agree_with_i64_for_every_sign_combination() {
+    for a in -20i64..=20 {
+        assert_eq!(!BigInt::from(a), BigInt::from(!a), "!{a}");
+        assert_eq!(!&BigInt::from(a), BigInt::from(!a), "!{a}");
+        for b in -20i64..=20 {
+            let (x, y) = (BigInt::from(a), BigInt::from(b));
+            assert_eq!(&x & &y, BigInt::from(a & b), "{a} & {b}");
+            assert_eq!(&x | &y, BigInt::from(a | b), "{a} | {b}");
+            assert_eq!(&x ^ &y, BigInt::from(a ^ b), "{a} ^ {b}");
+        }
+    }
+}
+
+#[test]
+fn bitwise_operators_on_large_values_agree_with_twos_complement() {
+    let limit = BigInt::ONE << 512;
+    let wrapped = |value: &BigInt| {
+        let value = if value.is_negative() {
+            value + &limit
+        } else {
+            value.clone()
+        };
+        BigUint::try_from(value).unwrap()
+    };
+    let positive = [
+        BigInt::from(1),
+        BigInt::from(u64::MAX),
+        BigInt::ONE << 128,
+        (BigInt::ONE << 192) - 1,
+        BigInt::ONE << 192,
+        int(TWO_130_PLUS_7),
+        int(TWO_200_PLUS_12345),
+        int(TWO_200_PLUS_12345).pow(2),
+    ];
+    let values: Vec<BigInt> = positive
+        .iter()
+        .flat_map(|value| [value.clone(), -value])
+        .collect();
+    for a in &values {
+        assert_eq!(!a, -a - 1);
+        for b in &values {
+            assert_eq!(wrapped(&(a & b)), wrapped(a) & wrapped(b), "{a} & {b}");
+            assert_eq!(wrapped(&(a | b)), wrapped(a) | wrapped(b), "{a} | {b}");
+            assert_eq!(wrapped(&(a ^ b)), wrapped(a) ^ wrapped(b), "{a} ^ {b}");
+        }
+    }
+}
+
+#[test]
+fn bitwise_operators_accept_owned_and_borrowed_operands() {
+    let (a, b) = (int(MINUS_TWO_200_PLUS_12345), int(TWO_130_PLUS_7));
+    let and = &a & &b;
+    assert_eq!(a.clone() & b.clone(), and);
+    assert_eq!(a.clone() & &b, and);
+    assert_eq!(&a & b.clone(), and);
+    let or = &a | &b;
+    assert_eq!(a.clone() | b.clone(), or);
+    assert_eq!(a.clone() | &b, or);
+    assert_eq!(&a | b.clone(), or);
+    let xor = &a ^ &b;
+    assert_eq!(a.clone() ^ b.clone(), xor);
+    assert_eq!(a.clone() ^ &b, xor);
+    assert_eq!(&a ^ b.clone(), xor);
+}
+
+#[test]
+fn bitwise_assignments_accept_owned_and_borrowed_operands() {
+    let mut value = BigInt::from(-12);
+    value &= BigInt::from(0xff);
+    assert_eq!(value, BigInt::from(244));
+    value |= &BigInt::from(-256);
+    assert_eq!(value, BigInt::from(-12));
+    value ^= BigInt::from(-1);
+    assert_eq!(value, BigInt::from(11));
+}
+
+#[test]
+fn bit_reads_the_twos_complement() {
+    for value in -40i64..=40 {
+        for bit in 0..64 {
+            assert_eq!(
+                BigInt::from(value).bit(bit),
+                (value >> bit) & 1 == 1,
+                "{value} {bit}"
+            );
+        }
+    }
+}
+
+#[test]
+fn bit_above_the_magnitude_is_the_sign() {
+    assert!(!int(TWO_200_PLUS_12345).bit(u64::MAX));
+    assert!(int(MINUS_TWO_200_PLUS_12345).bit(u64::MAX));
+}
+
+#[test]
+fn set_bit_writes_the_twos_complement() {
+    for value in -40i64..=40 {
+        for bit in 0..10 {
+            for (set, expected) in [(true, value | 1 << bit), (false, value & !(1 << bit))] {
+                let mut result = BigInt::from(value);
+                result.set_bit(bit, set);
+                assert_eq!(result, BigInt::from(expected), "{value} {bit} {set}");
+            }
+        }
+    }
+}
+
+#[test]
+fn set_bit_above_a_negative_value_clears_the_bit_of_the_twos_complement() {
+    let mut value = BigInt::from(-1);
+    value.set_bit(200, true);
+    assert_eq!(value, BigInt::from(-1));
+    value.set_bit(200, false);
+    assert_eq!(value, -(BigInt::ONE << 200u8) - 1);
+}
+
+#[test]
+fn trailing_zeros_ignores_the_sign() {
+    assert_eq!(BigInt::ZERO.trailing_zeros(), None);
+    for value in [BigInt::from(40), BigInt::from(-40)] {
+        assert_eq!(value.trailing_zeros(), Some(3));
+    }
+    assert_eq!((-(BigInt::ONE << 200u8)).trailing_zeros(), Some(200));
+}
+
+#[test]
 fn neg_flips_the_sign() {
     assert_eq!(-BigInt::from(5), BigInt::from(-5));
     assert_eq!(-BigInt::from(-5), BigInt::from(5));

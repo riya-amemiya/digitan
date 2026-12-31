@@ -198,6 +198,29 @@ pub(crate) fn div_ref(a: &BigUint, b: &BigUint) -> BigUint {
     BigUint::from_vec(q)
 }
 
+impl BigUint {
+    /// Returns the quotient `self / other`, rounded down, and the remainder
+    /// `self % other` from one division.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `other` is 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use digitan::BigUint;
+    ///
+    /// let (quotient, remainder) = BigUint::from(47u8).div_rem(&BigUint::from(10u8));
+    /// assert_eq!(quotient, BigUint::from(4u8));
+    /// assert_eq!(remainder, BigUint::from(7u8));
+    /// ```
+    #[must_use]
+    pub fn div_rem(&self, other: &Self) -> (Self, Self) {
+        div_rem_ref(self, other)
+    }
+}
+
 fn div_rem_normalized(mut u: Vec<u64>, d: &[u64]) -> (BigUint, BigUint) {
     if u.len() > 2 * BURNIKEL_ZIEGLER && d.len() > BURNIKEL_ZIEGLER {
         return burnikel_ziegler(&BigUint::from_vec(u), &BigUint::from_slice(d));
