@@ -23,7 +23,7 @@ impl Hash for Repr {
 }
 
 #[inline]
-const fn join(pair: [u64; 2]) -> u128 {
+pub(crate) const fn join(pair: [u64; 2]) -> u128 {
     pair[0] as u128 | (pair[1] as u128) << 64
 }
 
@@ -37,8 +37,10 @@ const fn join(pair: [u64; 2]) -> u128 {
 ///
 /// `+`, `-`, `*`, `/`, `%`, and their assignment forms take a `BigUint`, a
 /// reference to one, or an unsigned primitive integer on the right. `/` rounds
-/// down. `<<`, `>>`, and their assignment forms take a `u8`, `u16`, `u32`,
-/// `u64`, `usize`, or `i32`, and `>>` by at least [`bits`](Self::bits) gives 0.
+/// down. `&`, `|`, `^`, and their assignment forms take a `BigUint` or a
+/// reference to one. `<<`, `>>`, and their assignment forms take a `u8`, `u16`,
+/// `u32`, `u64`, `usize`, or `i32`, and `>>` by at least [`bits`](Self::bits)
+/// gives 0.
 ///
 /// # Panics
 ///

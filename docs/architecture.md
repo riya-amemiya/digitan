@@ -2,7 +2,7 @@
 
 `digitan` holds `BigUint` and `BigInt`, unsigned and signed
 integers of any size. The crate root exports them with `ParseBigIntError` and
-`TryFromBigIntError`, and its seven modules are private. The names of the
+`TryFromBigIntError`, and its nine modules are private. The names of the
 types, the methods, and the errors follow num-bigint, and so do the messages
 of its errors and panics and the rules by which it reads text. The crate has
 no dependency and no `unsafe`.
@@ -15,6 +15,10 @@ flowchart TD
     uint --> limbs["limbs: add_into, mul_to, square_to, toom3, Reciprocal, Pair, knuth, shl"]
     int --> ops["ops: operators, div_rem_ref, burnikel_ziegler"]
     ops --> limbs
+    int --> bits["bits: bit operators, set_bit, and_not"]
+    int --> gcd["gcd: gcd, modinv, Steps, Cofactors"]
+    gcd --> ops
+    gcd --> limbs
     monty["monty: modpow, Montgomery, Plain, power"] --> ops
     monty --> limbs
     roots["roots: pow, sqrt, nth_root, sqrt_near, root_near"] --> ops
@@ -50,7 +54,8 @@ with `/` and `%` of `u64` when both values are below 2^64 and of `u128`
 otherwise.
 
 `bits` counts up to the highest set bit, `bit` reads one bit, and
-`trailing_zeros` returns `None` for zero. `from_bytes_be` and
+`trailing_zeros` returns `None` for zero. `count_ones` counts the set bits,
+and `trailing_ones` the set bits below the lowest zero bit. `from_bytes_be` and
 `from_bytes_le` pack the bytes into limbs in groups of 8, and `to_bytes_be`
 and `to_bytes_le` write the bytes without leading zeros, and one zero byte
 for zero.
@@ -69,7 +74,13 @@ by their magnitudes in reverse.
 | `%` | The remainder of the magnitudes with the sign of the dividend | `-7 % 2` is `-1`, `7 % -2` is `1` |
 | `>>` | The shifted magnitude, plus 1 when the value is negative and a set bit was shifted out, so it rounds toward negative infinity as `>>` of `i64` does | `-7 >> 1` is `-4` |
 | `<<` | The shifted magnitude with the same sign | `-7 << 1` is `-14` |
+| `div_rem` | The quotient of `/` and the remainder of `%` from one division | `(-7).div_rem(2)` is `(-3, -1)` |
 | `pow` | The power of the magnitude, negative when the base is negative and the exponent odd | `(-2).pow(3)` is `-8` |
+| `gcd` | The greatest common divisor of the magnitudes, never negative | `(-12).gcd(18)` is `6` |
+| `modinv` | The inverse r of the magnitudes when the signs agree and \|m\| − r when they differ, with the sign of the modulus | `(-3).modinv(7)` is `2`, `3.modinv(-7)` is `-2` |
+| `&`, `\|`, `^`, `!` | The bits of the two's complement, see Bit operations | `-7 & 12` is `8` |
+| `bit`, `set_bit` | One bit of the two's complement | `(-5).bit(1)` is `true` |
+| `trailing_zeros` | That of the magnitude, which the sign does not change | `(-8).trailing_zeros()` is `Some(3)` |
 
 ## Addition and subtraction
 
@@ -164,7 +175,7 @@ Toom-3 replaces Karatsuba.
 
 ```mermaid
 flowchart TD
-    call["a / b or a % b"] --> zero{"b is 0"}
+    call["a / b, a % b, or a.div_rem(b)"] --> zero{"b is 0"}
     zero -- yes --> panic["panic: attempt to divide by zero"]
     zero -- no --> small{"a and b below 2^128"}
     small -- yes --> prim["/ and % of u64 when both are below 2^64, of u128 otherwise"]
@@ -185,6 +196,9 @@ flowchart TD
 `Reciprocal::rem` and a divisor of two limbs to `Pair::rem`, which keep only
 the remainder, and a longer divisor runs Knuth's algorithm D without storing
 the quotient. Burnikel-Ziegler computes its quotient and `%` drops it.
+
+`div_rem` returns the quotient and the remainder of `div_rem_ref`, which
+runs one division for both.
 
 `/` alone goes through `div_ref`, which returns zero without a copy when `a`
 is below `b`. With a divisor of three limbs or more and no Burnikel-Ziegler,
@@ -303,6 +317,108 @@ of the window is odd. `power` squares once for each bit of the window and
 multiplies by the entry of that odd value. The first window sets the
 accumulator to its entry without a square.
 
+## Greatest common divisor and modular inverse
+
+```mermaid
+flowchart TD
+    gcd["a.gcd(b)"] --> gsmall{"a and b below 2^128"}
+    gsmall -- yes --> binary["Binary algorithm on u128, on u64 once both values fit"]
+    gsmall -- no --> first["Longer modulo the shorter, unless the shorter is 0"]
+    first --> glarge{"smaller value at least 2^128"}
+    glarge -- yes --> gstep["One step of Lehmer's algorithm on both values"]
+    gstep --> glarge
+    glarge -- no --> gend["Larger modulo the smaller, unless the smaller is 0"]
+    gend --> binary
+    inv["a.modinv(m)"] --> zero{"m is 0"}
+    zero -- yes --> panic["panic: attempt to calculate with zero modulus!"]
+    zero -- no --> one{"m is 1"}
+    one -- yes --> r0["0"]
+    one -- no --> isfit{"m below 2^128"}
+    isfit -- yes --> euclid["Extended Euclid on u128"]
+    isfit -- no --> ilarge{"smaller of m and a mod m at least 2^128"}
+    ilarge -- yes --> istep["One step of Lehmer's algorithm on both values and both cofactors"]
+    istep --> ilarge
+    ilarge -- no --> tail["Divide once, then the steps on u128, applied to the cofactors in groups"]
+```
+
+Euclid's algorithm replaces the pair (a, b), a the larger, by (b, a mod b)
+until b is 0. Its quotients are small most of the time and depend on the top
+bits of both values alone, so Lehmer's algorithm runs many steps on the top
+bits and applies them to the whole values at once. `Steps` holds the outcome
+of some steps as two rows of cofactors and the parity of their count. For an
+even count the new pair is p·a − q·b and t·b − s·a, where `larger` is [p, q]
+and `smaller` is [s, t], and for an odd count both differences are negated.
+
+`leading` takes the top 128 bits of a and the bits of b at the same places,
+and `Steps::of_leading` finds the steps from them in two rounds.
+`Steps::of_tops` runs Euclid's algorithm on the top 64 bits of both. A step
+from the values (a, b) to (b, r) counts only while r is at least t' and
+b − r at least t + t', where t is the second cofactor of the row of b and t'
+that of the row of r. This is the condition of Collins and Jebelean, and it
+holds when the bits below the top ones cannot change the quotient. The first
+round so stops with cofactors of about 32 bits. They are applied to all
+128 bits, and the second round runs on the top 64 bits of that result.
+`then` multiplies both rounds into one `Steps`, whose steps count if they meet
+the same condition on the 128 bits, and the first round alone is used
+otherwise. The limit of the cofactors in the second round keeps those of the
+joined steps below 2^62.
+
+`reduce` applies the steps to both values in one pass over their limbs.
+`cross` computes both differences limb by limb in `i128`, which holds them
+with the carry because the cofactors are below 2^62. One pass so removes about
+60 bits from both values with four products for each limb. When the top bits
+settle no step at all, such as for a quotient longer than a limb, `step`
+divides once with `rem_ref` instead.
+
+The binary algorithm takes out the common power of two and then subtracts the
+smaller of two odd values from the larger and shifts the zero bits out of the
+difference, until both are equal.
+
+`modinv` runs the same steps on m and a mod m and keeps the factor by which a
+was multiplied to get each of the two values modulo m. `Cofactors` holds the
+absolute values of both factors as limbs, because their signs alternate and
+one flag holds them. `apply` multiplies both by the rows of a `Steps` in one
+pass, and `divide` multiplies one by a quotient and adds the other. The
+factors never grow past m. Once the smaller value is below 2^128, one division
+brings both there, and `Steps::of_exact` gathers exact steps on `u128` while
+the cofactors stay below 2^62, with no condition because no bits are cut off.
+The inverse is the factor of the last value before 0, or m less that factor
+when its sign is negative, and there is none unless that value is 1. A modulus
+below 2^128 runs Euclid's algorithm with one factor on `u128`, and on `u64`
+divisions while both values fit.
+
+`BigInt::modinv` returns a value from 0 up to m for a positive m and from 0
+down to m for a negative one, m itself excluded, the interval that num-bigint
+documents. The moduli 1 and −1 so give 0 for every value.
+
+## Bit operations
+
+`&`, `|`, and `^` of `BigUint` combine two `Small` values without a vector.
+`&` of two longer values keeps the limbs of the shorter, and with one `Small`
+operand only the low 128 bits. `|` and `^` clone the longer operand and combine
+the shorter into its low limbs, and with an owned operand they write into its
+limbs. `from_vec` and `normalize` drop the top limbs that become zero.
+`set_bit` appends zero limbs to reach a bit above the value, leaves the value
+as it is when it clears such a bit, and normalizes the result.
+
+`BigInt` gives the results of two's complement with an endless run of the sign
+above the magnitude, as num-bigint does. The complement of a negative value x
+is |x| − 1, so each operation of signed values becomes one of `BigUint` on
+magnitudes, where x' stands for |x| − 1. `below` computes |x| − 1, `beyond` the
+negative value −(n + 1) of a complement n, and `and_not` clears in one value
+the bits that are set in another.
+
+| Signs of a and b | `a & b` | `a \| b` | `a ^ b` |
+| --- | --- | --- | --- |
+| Neither is negative | a & b | a \| b | a ^ b |
+| b is negative | a & !b' | −((b' & !a) + 1) | −((a ^ b') + 1) |
+| Both are negative | −((a' \| b') + 1) | −((a' & b') + 1) | a' ^ b' |
+
+`!x` is −(x + 1), which is |x| − 1 for a negative x. `bit` of a negative value
+is clear below the lowest set bit of the magnitude, set at that bit, and the
+opposite of the bit of the magnitude above it. `set_bit` of a negative value
+writes the opposite bit into |x| − 1 and adds the 1 back.
+
 ## Roots
 
 `pow` squares the base for each low zero bit of the exponent, then squares
@@ -405,11 +521,12 @@ lowercase letters.
 | `FromStr`, `Display`, `Debug` | Decimal text, with a minus sign for a negative `BigInt` |
 | `LowerHex`, `UpperHex` | Both types, with `0x` under the `#` flag |
 | `Octal`, `Binary` | `BigUint` only, with `0o` and `0b` under the `#` flag |
-| Operators | `+`, `-`, `*`, `/`, `%`, and their assignments on owned and borrowed values and on the primitive integers, `<<` and `>>` by `u8`, `u16`, `u32`, `u64`, `usize`, and `i32`, `Neg` of `BigInt`, and `Sum` and `Product` |
+| Operators | `+`, `-`, `*`, `/`, `%`, and their assignments on owned and borrowed values and on the primitive integers, `<<` and `>>` by `u8`, `u16`, `u32`, `u64`, `usize`, and `i32`, `&`, `\|`, `^`, and their assignments on owned and borrowed values, `Neg` and `Not` of `BigInt`, and `Sum` and `Product` |
 
 The crate exports no trait, so a caller uses the constants `ZERO` and `ONE`
-and the inherent methods, such as `is_zero`, `pow`, `modpow`, `sqrt`,
-`cbrt`, `nth_root`, `bits`, `bit`, and `trailing_zeros`.
+and the inherent methods, such as `is_zero`, `div_rem`, `gcd`, `modinv`, `pow`,
+`modpow`, `sqrt`, `cbrt`, `nth_root`, `bits`, `bit`, `set_bit`, and
+`trailing_zeros`.
 
 `ParseBigIntError` prints `cannot parse integer from empty string` or
 `invalid digit found in string`, and `TryFromBigIntError` prints
@@ -417,9 +534,9 @@ and the inherent methods, such as `is_zero`, `pow`, `modpow`, `sqrt`,
 
 | Panic | Message |
 | --- | --- |
-| `/` or `%` by zero | `attempt to divide by zero` |
+| `/`, `%`, or `div_rem` by zero | `attempt to divide by zero` |
 | A subtraction of `BigUint` below zero | `Cannot subtract b from a because b is larger than a.` |
-| `modpow` with a modulus of 0 | `attempt to calculate with zero modulus!` |
+| `modpow` or `modinv` with a modulus of 0 | `attempt to calculate with zero modulus!` |
 | `nth_root(0)` | `root degree n must be at least 1` |
 | `from_str_radix` or `to_str_radix` with a radix outside 2 to 36 | `The radix must be within 2...36` |
 | `from_radix_be`, `from_radix_le`, `to_radix_le`, or `to_radix_be` with a radix outside 2 to 256 | `The radix must be within 2...256` |
@@ -435,15 +552,18 @@ big-endian bytes.
 | File | Checks |
 | --- | --- |
 | `uint_test.rs` | The constants, the conversions from and to every primitive width with their refusals, the bytes in both orders across limb boundaries, `bits`, `bit`, `trailing_zeros`, the ordering, and equal values built in different ways that are equal and hash the same |
-| `int_test.rs` | The signs of conversions, text, and results, division and remainder of every pair of signs for small and large values, zero without a sign, the conversions to the primitive integers at their bounds, the operator forms, the ordering, and the hashes of equal values |
-| `ops_test.rs` | Carries and borrows across limbs, also in place, products and squares of 40 and 300 limbs and of 300 by 40 limbs, quotients by divisors of 1, 2, 3, 5, and 100 limbs, a one-limb value divided by a two-limb value, the corrections of the quotient estimate, the panics on zero and below zero, the shifts, and the operator forms with primitives |
+| `int_test.rs` | The signs of conversions, text, and results, division and remainder of every pair of signs for small and large values, zero without a sign, the sign of `gcd` and `modinv`, the bit operations of every pair of signs beside those of `i64` and of the two's complement in 512 bits, the conversions to the primitive integers at their bounds, the operator forms, the ordering, and the hashes of equal values |
+| `ops_test.rs` | Carries and borrows across limbs, also in place, products and squares of 40 and 300 limbs and of 300 by 40 limbs, quotients by divisors of 1, 2, 3, 5, and 100 limbs, a one-limb value divided by a two-limb value, the corrections of the quotient estimate, `div_rem` beside `/` and `%`, the panics on zero and below zero, the shifts, and the operator forms with primitives |
+| `bits_test.rs` | `&`, `\|`, and `^` of values of equal and different lengths in both orders and in every operator form, results that shrink below 2^128, `count_ones`, `trailing_ones`, and `set_bit` inside, at the top of, and above a value |
+| `gcd_test.rs` | `gcd` of 1 to 130 limbs in every pair of lengths beside Euclid's algorithm, consecutive Fibonacci numbers, multiples of a common factor, and quotients longer than a limb, and `modinv` with moduli of 1 to 130 limbs, whose product with the value is 1, beside Fermat's little theorem for 2^521 − 1, with powers of two, with a common factor, and with the moduli 0 and 1 |
 | `monty_test.rs` | `modpow` with odd moduli of 1 to 64 limbs and even moduli of 1 to 32 limbs, an even modulus of two limbs whose powers stay below one limb, the special cases of the diagram above, RSA encryption, decryption, and signatures with a 2048-bit modulus, and Fermat's little theorem for 2^127 − 1, 2^521 − 1, and a 1024-bit prime |
 | `roots_test.rs` | The floor of square, cube, fifth, and nth roots of small values, perfect powers, and values next to them up to 4096 bits, the panic of degree 0, and `pow` |
 | `radix_test.rs` | Decimal text of 600, 2000, and 12000 digits, `from_str_radix` and `to_str_radix` in every radix with their refusals, the digits of the radixes 2, 10, 58, 62, and 256, the zero digit of zero in any radix, and the round trip of `from_radix_be` and `to_radix_be` |
 
 `benches/compare.rs` runs each operation with this crate and with num-bigint
 on the same operands, checks that both return the same value, and prints the
-best time of each. The `benchmark` label on a pull request runs it on the
+best time of each. `div_rem` and `gcd` have no row, because num-bigint has them
+only through a trait of num-integer. The `benchmark` label on a pull request runs it on the
 base and on the head of the pull request, on Linux x86_64 and on macOS arm64,
 and `.github/bench/compare.py` prints both beside num-bigint.
 
@@ -451,7 +571,9 @@ and `.github/bench/compare.py` prints both beside num-bigint.
 operands from its input, runs the operation with this crate and with
 num-bigint, and stops when the values differ, when the hash of a value
 differs from the hash of the same value built from its bytes, or when one of
-the two refuses a text or digits that the other takes. An operand repeats its
+the two refuses a text or digits that the other takes. It compares `gcd` with
+Euclid's algorithm on the values of num-bigint and `div_rem` with `/` and `%`,
+and expects 0 from `modinv` for the moduli 1 and −1. An operand repeats its
 bytes up to 2560 bytes, 320 limbs, so a short input reaches Toom-3 and
 Burnikel-Ziegler. ClusterFuzzLite builds it from `.clusterfuzzlite/` and runs
 it on pull requests and on a schedule.
@@ -470,9 +592,9 @@ it on pull requests and on a schedule.
   values built from bytes, from arithmetic, and from text, and a value that
   shrank below 2^128, are equal and hash the same.
 - The names of the types, the methods, and the errors follow num-bigint, and
-  so do the messages. `/` and `%` by zero panic with
+  so do the messages. `/`, `%`, and `div_rem` by zero panic with
   `attempt to divide by zero`, a subtraction below zero with
-  `Cannot subtract b from a because b is larger than a.`, `modpow` with a modulus of 0 with
+  `Cannot subtract b from a because b is larger than a.`, `modpow` and `modinv` with a modulus of 0 with
   `attempt to calculate with zero modulus!`, and `nth_root(0)` with
   `root degree n must be at least 1`, which `should_panic` tests pin.
   `ParseBigIntError` prints `cannot parse integer from empty string` or

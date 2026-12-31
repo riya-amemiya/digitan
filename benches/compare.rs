@@ -228,6 +228,38 @@ fn sums() {
     }
 }
 
+fn inverses() {
+    for limbs in [1, 2, 4, 32] {
+        let (a, modulus) = (operand(limbs * 8, 71), operand(limbs * 8, 73));
+        compare!(format!("modinv, {limbs} limbs"), library, {
+            let a = library::BigUint::from_bytes_be(&a);
+            let modulus = library::BigUint::from_bytes_be(&modulus);
+            move || a.modinv(&modulus).unwrap()
+        });
+    }
+}
+
+fn bits() {
+    for limbs in [2, 32, 256] {
+        let (a, b) = (operand(limbs * 8, 81), operand(limbs * 8, 82));
+        compare!(format!("a & b, {limbs} limbs"), library, {
+            let a = library::BigUint::from_bytes_be(&a);
+            let b = library::BigUint::from_bytes_be(&b);
+            move || &a & &b
+        });
+        compare!(format!("a ^ b, {limbs} limbs"), library, {
+            let a = library::BigUint::from_bytes_be(&a);
+            let b = library::BigUint::from_bytes_be(&b);
+            move || &a ^ &b
+        });
+        compare!(format!("BigInt -a | b, {limbs} limbs"), library, {
+            let a = -library::BigInt::from(library::BigUint::from_bytes_be(&a));
+            let b = library::BigInt::from(library::BigUint::from_bytes_be(&b));
+            move || &a | &b
+        });
+    }
+}
+
 fn text() {
     for bits in [256, 2048, 16384] {
         let value = operand(bits / 8, 41);
@@ -321,6 +353,8 @@ fn main() {
     products();
     quotients();
     sums();
+    inverses();
+    bits();
     text();
     roots();
     loops();

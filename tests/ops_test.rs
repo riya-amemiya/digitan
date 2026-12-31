@@ -439,6 +439,29 @@ fn div_by_a_100_limb_divisor_recovers_a_250_limb_quotient() {
 }
 
 #[test]
+fn div_rem_returns_the_quotient_and_the_remainder() {
+    for (left, right) in [
+        (1, 1),
+        (2, 1),
+        (2, 2),
+        (1, 3),
+        (5, 1),
+        (5, 2),
+        (8, 3),
+        (300, 100),
+    ] {
+        let (a, b) = (operand(SEEDS[0], left), operand(SEEDS[1], right));
+        assert_eq!(a.div_rem(&b), (&a / &b, &a % &b), "{left} {right}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "attempt to divide by zero")]
+fn div_rem_by_zero_panics() {
+    let _ = big(TWO_200_PLUS_12345).div_rem(&BigUint::ZERO);
+}
+
+#[test]
 #[should_panic(expected = "attempt to divide by zero")]
 fn div_by_zero_panics() {
     let _ = BigUint::ONE / BigUint::ZERO;
