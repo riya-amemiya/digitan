@@ -2,11 +2,12 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::iter::{Product, Sum};
 use std::ops::{
-    Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Rem, RemAssign, Shl, ShlAssign, Shr,
-    ShrAssign, Sub, SubAssign,
+    Add, AddAssign, BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Div, DivAssign,
+    Mul, MulAssign, Neg, Not, Rem, RemAssign, Shl, ShlAssign, Shr, ShrAssign, Sub, SubAssign,
 };
 use std::str::FromStr;
 
+use crate::bits;
 use crate::ops::{self, ShiftAmount};
 use crate::radix::ParseBigIntError;
 use crate::uint::{BigUint, TryFromBigIntError};
@@ -24,7 +25,10 @@ use crate::uint::{BigUint, TryFromBigIntError};
 /// reference to one, or a primitive integer on the right, and `-` also negates
 /// a value. `/` rounds toward 0, and the result of `%` has the sign of the left
 /// side. `<<`, `>>`, and their assignment forms take a `u8`, `u16`, `u32`,
-/// `u64`, `usize`, or `i32`, and `>>` rounds toward negative infinity.
+/// `u64`, `usize`, or `i32`, and `>>` rounds toward negative infinity. `&`, `|`,
+/// `^`, and their assignment forms take a `BigInt` or a reference to one. They
+/// and `!` read a negative value in two's complement with an endless run of set
+/// bits above it, as they do for `i64`.
 ///
 /// # Panics
 ///
@@ -98,6 +102,117 @@ impl BigInt {
     #[must_use]
     pub fn bits(&self) -> u64 {
         self.magnitude.bits()
+    }
+
+    /// Returns whether the bit with the value 2^`bit` is set. A negative value
+    /// is read in two's complement, so every bit past those of the magnitude is
+    /// set.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use digitan::BigInt;
+    ///
+    /// assert!(!BigInt::from(5).bit(1));
+    /// assert!(BigInt::from(-5).bit(1));
+    /// assert!(BigInt::from(-5).bit(1000));
+    /// ```
+    #[must_use]
+    pub fn bit(&self, bit: u64) -> bool {
+        if !self.negative {
+            return self.magnitude.bit(bit);
+        }
+        match self.magnitude.trailing_zeros() {
+            Some(zeros) if bit > zeros => !self.magnitude.bit(bit),
+            zeros => zeros == Some(bit),
+        }
+    }
+
+    /// Sets the bit with the value 2^`bit` if `value` is `true` and clears it
+    /// otherwise. A negative value is changed in two's complement, and the sign
+    /// stays.
+    ///
+    /// # Panics
+    ///
+    /// A result that does not fit in memory panics or aborts, as growing a
+    /// [`Vec`] does.
+    pub fn set_bit(&mut self, bit: u64, value: bool) {
+        if self.negative {
+            ops::sub_assign_ref(&mut self.magnitude, &BigUint::ONE);
+            self.magnitude.set_bit(bit, !value);
+            ops::add_assign_ref(&mut self.magnitude, &BigUint::ONE);
+        } else {
+            self.magnitude.set_bit(bit, value);
+        }
+    }
+
+    /// Returns the number of zero bits below the lowest bit that is set, or
+    /// `None` for the value 0. The sign does not change it.
+    #[must_use]
+    pub fn trailing_zeros(&self) -> Option<u64> {
+        self.magnitude.trailing_zeros()
+    }
+
+    /// Returns the quotient `self / other`, rounded toward 0, and the remainder
+    /// `self % other`, which has the sign of `self`, from one division.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `other` is 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use digitan::BigInt;
+    ///
+    /// let (quotient, remainder) = BigInt::from(-7).div_rem(&BigInt::from(2));
+    /// assert_eq!(quotient, BigInt::from(-3));
+    /// assert_eq!(remainder, BigInt::from(-1));
+    /// ```
+    #[must_use]
+    pub fn div_rem(&self, other: &Self) -> (Self, Self) {
+        let (quotient, remainder) = ops::div_rem_ref(&self.magnitude, &other.magnitude);
+        (
+            Self::new(self.negative != other.negative, quotient),
+            Self::new(self.negative, remainder),
+        )
+    }
+
+    /// Returns the greatest common divisor, which is never negative. That of 0
+    /// and a value is the absolute value.
+    #[must_use]
+    pub fn gcd(&self, other: &Self) -> Self {
+        Self::from(self.magnitude.gcd(&other.magnitude))
+    }
+
+    /// Returns the number whose product with the value leaves the remainder 1 in
+    /// the division by `modulus`, or `None` if the two have a common divisor
+    /// other than 1. The result is from 0 up to `modulus` for a positive
+    /// `modulus` and from 0 down to it for a negative one, without `modulus`
+    /// itself, so it is 0 for the moduli 1 and -1.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `modulus` is 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use digitan::BigInt;
+    ///
+    /// let n = BigInt::from(-3);
+    /// assert_eq!(n.modinv(&BigInt::from(7)), Some(BigInt::from(2)));
+    /// assert_eq!(n.modinv(&BigInt::from(-7)), Some(BigInt::from(-5)));
+    /// ```
+    #[must_use]
+    pub fn modinv(&self, modulus: &Self) -> Option<Self> {
+        let inverse = self.magnitude.modinv(&modulus.magnitude)?;
+        let magnitude = if self.negative == modulus.negative || inverse.is_zero() {
+            inverse
+        } else {
+            ops::sub_ref(&modulus.magnitude, &inverse)
+        };
+        Some(Self::new(modulus.negative, magnitude))
     }
 
     /// Returns the same value as a [`BigUint`], or `None` if it is negative.
@@ -376,6 +491,72 @@ macro_rules! assign_by_reference {
 assign_by_reference!(MulAssign, mul_assign, product);
 assign_by_reference!(DivAssign, div_assign, quotient);
 assign_by_reference!(RemAssign, rem_assign, remainder);
+
+fn below(value: &BigInt) -> BigUint {
+    &value.magnitude - 1u8
+}
+
+fn beyond(magnitude: BigUint) -> BigInt {
+    BigInt::new(true, magnitude + 1u8)
+}
+
+fn conjunction(a: &BigInt, b: &BigInt) -> BigInt {
+    match (a.negative, b.negative) {
+        (false, false) => BigInt::from(&a.magnitude & &b.magnitude),
+        (true, true) => beyond(below(a) | below(b)),
+        (true, false) => conjunction(b, a),
+        (false, true) => BigInt::from(bits::and_not(a.magnitude.clone(), &below(b))),
+    }
+}
+
+fn disjunction(a: &BigInt, b: &BigInt) -> BigInt {
+    match (a.negative, b.negative) {
+        (false, false) => BigInt::from(&a.magnitude | &b.magnitude),
+        (true, true) => beyond(below(a) & below(b)),
+        (true, false) => disjunction(b, a),
+        (false, true) => beyond(bits::and_not(below(b), &a.magnitude)),
+    }
+}
+
+fn difference(a: &BigInt, b: &BigInt) -> BigInt {
+    match (a.negative, b.negative) {
+        (false, false) => BigInt::from(&a.magnitude ^ &b.magnitude),
+        (true, true) => BigInt::from(below(a) ^ below(b)),
+        (true, false) => difference(b, a),
+        (false, true) => beyond(&a.magnitude ^ below(b)),
+    }
+}
+
+by_reference!(BitAnd, bitand, conjunction);
+by_reference!(BitOr, bitor, disjunction);
+by_reference!(BitXor, bitxor, difference);
+assign_by_reference!(BitAndAssign, bitand_assign, conjunction);
+assign_by_reference!(BitOrAssign, bitor_assign, disjunction);
+assign_by_reference!(BitXorAssign, bitxor_assign, difference);
+
+impl Not for BigInt {
+    type Output = BigInt;
+
+    fn not(self) -> BigInt {
+        if self.negative {
+            BigInt::from(self.magnitude - 1u8)
+        } else {
+            beyond(self.magnitude)
+        }
+    }
+}
+
+impl Not for &BigInt {
+    type Output = BigInt;
+
+    fn not(self) -> BigInt {
+        if self.negative {
+            BigInt::from(below(self))
+        } else {
+            BigInt::new(true, &self.magnitude + 1u8)
+        }
+    }
+}
 
 impl Neg for BigInt {
     type Output = BigInt;

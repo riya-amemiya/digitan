@@ -1,5 +1,7 @@
 #![doc = include_str!("../README.md")]
 
+mod bits;
+mod gcd;
 mod int;
 mod limbs;
 mod monty;
